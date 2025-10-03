@@ -6,6 +6,15 @@ CCX Practice is a web-based clinical skills training platform designed for medic
 
 The platform enables students to practice clinical encounters in a safe, repeatable environment with immediate feedback on history-taking, physical examination, differential diagnosis, diagnostic justification, testing strategy, and patient management skills.
 
+## Recent Changes
+
+**October 3, 2025**:
+- ✅ **Faculty Case Authoring Tool**: Complete CRUD interface at `/faculty/cases` with 5-tab form, schema validation, and real-time updates
+- ✅ **Expanded Case Library**: Added 6 new diverse cases (total 8) covering multiple specialties, year levels, and difficulty levels
+- ✅ **WebSocket Voice Fix**: Corrected message type mismatch and payload validation for reliable voice interactions
+- ✅ **Database Migration**: Migrated from in-memory storage to PostgreSQL with idempotent seeding
+- ⚠️ **Known Issues** (deferred per user request): Database layer has type mismatches and non-idempotent operations to be addressed in future iteration
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
@@ -59,6 +68,7 @@ Preferred communication style: Simple, everyday language.
 - `components/dashboard/`: Performance visualization and stats
 - `components/encounter/`: Active case interaction components (voice interface, physical exam, diagnostic orders, vital signs)
 - `pages/`: Route-level page components
+  - `pages/faculty-cases.tsx`: Faculty case authoring tool with full CRUD operations
 
 **State Management Strategy**: 
 - Server state via TanStack Query with custom `queryClient` configuration
@@ -69,6 +79,24 @@ Preferred communication style: Simple, everyday language.
 - `@/`: Client source directory
 - `@shared/`: Shared schemas and types
 - `@assets/`: Static assets
+
+### Faculty Tools
+
+**Case Authoring System** (`/faculty/cases`):
+- **Full CRUD Operations**: Create, read, update, and delete clinical cases through a comprehensive dialog-based interface
+- **5-Tab Form Structure**:
+  1. Basic Info: Case metadata, difficulty, timing
+  2. Patient Data: Demographics, risk factors, presentation
+  3. Clinical Findings: Exam vitals, findings, lab results (JSON)
+  4. Diagnosis: Correct diagnosis, differentials, critical actions
+  5. Evaluation: 10-domain criteria with weights and key points (JSON)
+- **Schema Validation**: Server-side validation using insertCaseSchema from shared schema ensures data integrity
+- **Data Transformations**: Handles JSON parsing, comma-separated arrays, and nullable fields
+- **Real-time Updates**: Cache invalidation and toast notifications for all operations
+- **API Endpoints**:
+  - POST /api/cases: Create case with full schema validation
+  - PATCH /api/cases/:id: Update case with partial schema validation
+  - DELETE /api/cases/:id: Delete case with JSON success response
 
 ### Real-Time Communication
 
