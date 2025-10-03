@@ -19,34 +19,77 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         const data = JSON.parse(message.toString());
         
-        if (data.type === 'voice_message') {
+        if (data.type === 'voice_interaction') {
           // Handle voice interaction
-          const case_ = await storage.getCase(data.caseId);
-          if (!case_) {
-            ws.send(JSON.stringify({ error: 'Case not found' }));
+          const { audio, caseContext, conversationHistory } = data.payload || {};
+          
+          // Validate required fields
+          if (!caseContext || !caseContext.caseId) {
+            ws.send(JSON.stringify({ 
+              type: 'error',
+              payload: { message: 'Missing case context' }
+            }));
             return;
           }
 
+          if (!audio) {
+            ws.send(JSON.stringify({ 
+              type: 'error',
+              payload: { message: 'Missing audio data' }
+            }));
+            return;
+          }
+          
+          // Get case data
+          const case_ = await storage.getCase(caseContext.caseId);
+          if (!case_) {
+            ws.send(JSON.stringify({ 
+              type: 'error',
+              payload: { message: 'Case not found' }
+            }));
+            return;
+          }
+
+          // Transcribe audio
+          const audioBuffer = Buffer.from(audio, 'base64');
+          const userMessage = await openaiService.transcribeAudio(audioBuffer);
+
+          if (!userMessage || userMessage.trim() === '') {
+            console.warn('Empty transcription received for audio');
+            ws.send(JSON.stringify({ 
+              type: 'error',
+              payload: { message: 'Could not transcribe audio' }
+            }));
+            return;
+          }
+
+          // Generate patient response
           const response = await openaiService.generatePatientResponse(
-            data.message,
+            userMessage,
             case_.patientData,
-            data.conversationHistory || []
+            conversationHistory || []
           );
 
-          // Generate audio
-          const audioBuffer = await openaiService.generateSpeech(response.text);
+          // Generate speech audio
+          const responseAudioBuffer = await openaiService.generateSpeech(response.text);
           
           ws.send(JSON.stringify({
-            type: 'patient_response',
-            text: response.text,
-            emotion: response.emotion,
-            nonVerbalCues: response.nonVerbalCues,
-            audioBuffer: Array.from(new Uint8Array(audioBuffer))
+            type: 'voice_response',
+            payload: {
+              text: response.text,
+              emotion: response.emotion,
+              nonVerbalCues: response.nonVerbalCues,
+              audioBuffer: Array.from(new Uint8Array(responseAudioBuffer)),
+              userMessage: userMessage
+            }
           }));
         }
       } catch (error) {
         console.error('WebSocket error:', error);
-        ws.send(JSON.stringify({ error: 'Processing failed' }));
+        ws.send(JSON.stringify({ 
+          type: 'error',
+          payload: { message: 'Processing failed' }
+        }));
       }
     });
 
