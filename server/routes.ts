@@ -1,0 +1,242 @@
+import type { Express } from "express";
+import { createServer, type Server } from "http";
+import { WebSocketServer, WebSocket } from "ws";
+import { storage } from "./storage";
+import { openaiService } from "./services/openai";
+import { evaluationService } from "./services/evaluator";
+import { z } from "zod";
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  const httpServer = createServer(app);
+
+  // WebSocket server for real-time voice communication
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    console.log('New WebSocket connection');
+    
+    ws.on('message', async (message) => {
+      try {
+        const data = JSON.parse(message.toString());
+        
+        if (data.type === 'voice_message') {
+          // Handle voice interaction
+          const case_ = await storage.getCase(data.caseId);
+          if (!case_) {
+            ws.send(JSON.stringify({ error: 'Case not found' }));
+            return;
+          }
+
+          const response = await openaiService.generatePatientResponse(
+            data.message,
+            case_.patientData,
+            data.conversationHistory || []
+          );
+
+          // Generate audio
+          const audioBuffer = await openaiService.generateSpeech(response.text);
+          
+          ws.send(JSON.stringify({
+            type: 'patient_response',
+            text: response.text,
+            emotion: response.emotion,
+            nonVerbalCues: response.nonVerbalCues,
+            audioBuffer: Array.from(new Uint8Array(audioBuffer))
+          }));
+        }
+      } catch (error) {
+        console.error('WebSocket error:', error);
+        ws.send(JSON.stringify({ error: 'Processing failed' }));
+      }
+    });
+
+    ws.on('close', () => {
+      console.log('WebSocket connection closed');
+    });
+  });
+
+  // REST API routes
+  
+  // Get user profile and progress
+  app.get("/api/user/:id", async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      
+      const progress = await storage.getUserProgress(user.id);
+      res.json({ user, progress });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch user data" });
+    }
+  });
+
+  // Get cases with optional filtering
+  app.get("/api/cases", async (req, res) => {
+    try {
+      const { category, yearLevel, clerkship } = req.query;
+      const cases = await storage.getCases({
+        category: category as string,
+        yearLevel: yearLevel as string,
+        clerkship: clerkship as string
+      });
+      res.json(cases);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch cases" });
+    }
+  });
+
+  // Get specific case
+  app.get("/api/cases/:id", async (req, res) => {
+    try {
+      const case_ = await storage.getCase(req.params.id);
+      if (!case_) {
+        return res.status(404).json({ error: "Case not found" });
+      }
+      res.json(case_);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch case" });
+    }
+  });
+
+  // Start new encounter
+  const startEncounterSchema = z.object({
+    userId: z.string(),
+    caseId: z.string()
+  });
+
+  app.post("/api/encounters", async (req, res) => {
+    try {
+      const { userId, caseId } = startEncounterSchema.parse(req.body);
+      
+      const case_ = await storage.getCase(caseId);
+      if (!case_) {
+        return res.status(404).json({ error: "Case not found" });
+      }
+
+      const encounter = await storage.createEncounter({
+        userId,
+        caseId,
+        status: "in_progress",
+        transcript: [],
+        physicalExams: [],
+        orderedTests: [],
+        patientNote: {},
+        encounterEndTime: null,
+        documentationEndTime: null
+      });
+
+      res.json(encounter);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create encounter" });
+    }
+  });
+
+  // Update encounter
+  app.patch("/api/encounters/:id", async (req, res) => {
+    try {
+      const updates = req.body;
+      const encounter = await storage.updateEncounter(req.params.id, updates);
+      
+      if (!encounter) {
+        return res.status(404).json({ error: "Encounter not found" });
+      }
+
+      res.json(encounter);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update encounter" });
+    }
+  });
+
+  // Complete encounter and start evaluation
+  app.post("/api/encounters/:id/complete", async (req, res) => {
+    try {
+      const encounter = await storage.getEncounter(req.params.id);
+      if (!encounter) {
+        return res.status(404).json({ error: "Encounter not found" });
+      }
+
+      const case_ = await storage.getCase(encounter.caseId);
+      if (!case_) {
+        return res.status(404).json({ error: "Case not found" });
+      }
+
+      // Update encounter status
+      const completedEncounter = await storage.updateEncounter(req.params.id, {
+        status: "completed",
+        documentationEndTime: new Date()
+      });
+
+      // Perform evaluation
+      const evaluationResult = await evaluationService.evaluateEncounter(encounter, case_);
+      
+      const evaluation = await storage.createEvaluation({
+        encounterId: encounter.id,
+        overallScore: evaluationResult.overallScore,
+        domainScores: evaluationResult.domainScores,
+        criticalActionsCompleted: evaluationResult.criticalActionsCompleted,
+        feedback: evaluationResult.feedback,
+        aiEvaluation: evaluationResult
+      });
+
+      // Update user progress
+      const currentProgress = await storage.getUserProgress(encounter.userId);
+      const newProgress = {
+        ...currentProgress,
+        totalCasesCompleted: (currentProgress?.totalCasesCompleted || 0) + 1,
+        totalCasesAttempted: (currentProgress?.totalCasesAttempted || 0) + 1,
+        averageScore: Math.round(
+          ((currentProgress?.averageScore || 0) * (currentProgress?.totalCasesCompleted || 0) + evaluationResult.overallScore) 
+          / ((currentProgress?.totalCasesCompleted || 0) + 1)
+        ),
+        lastActivity: new Date(),
+        updatedAt: new Date()
+      };
+
+      await storage.updateUserProgress(encounter.userId, newProgress);
+
+      res.json({ encounter: completedEncounter, evaluation });
+    } catch (error) {
+      console.error('Error completing encounter:', error);
+      res.status(500).json({ error: "Failed to complete encounter" });
+    }
+  });
+
+  // Get encounter evaluation
+  app.get("/api/encounters/:id/evaluation", async (req, res) => {
+    try {
+      const evaluation = await storage.getEvaluationByEncounterId(req.params.id);
+      if (!evaluation) {
+        return res.status(404).json({ error: "Evaluation not found" });
+      }
+      res.json(evaluation);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch evaluation" });
+    }
+  });
+
+  // Get user's encounter history
+  app.get("/api/users/:userId/encounters", async (req, res) => {
+    try {
+      const encounters = await storage.getUserEncounters(req.params.userId);
+      res.json(encounters);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch encounters" });
+    }
+  });
+
+  // Transcribe audio
+  app.post("/api/transcribe", async (req, res) => {
+    try {
+      const audioBuffer = Buffer.from(req.body.audio, 'base64');
+      const transcription = await openaiService.transcribeAudio(audioBuffer);
+      res.json({ text: transcription });
+    } catch (error) {
+      console.error('Transcription error:', error);
+      res.status(500).json({ error: "Failed to transcribe audio" });
+    }
+  });
+
+  return httpServer;
+}
