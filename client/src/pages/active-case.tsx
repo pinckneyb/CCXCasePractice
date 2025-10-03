@@ -683,9 +683,27 @@ export default function ActiveCase() {
                   Save Progress
                 </Button>
                 <Button 
-                  onClick={() => completeEncounterMutation.mutate()}
+                  onClick={async () => {
+                    if (encounterId) {
+                      try {
+                        // First save the final patient note
+                        await updateEncounterMutation.mutateAsync({
+                          patientNote,
+                          documentationEndTime: new Date()
+                        });
+                        // Then complete the encounter
+                        completeEncounterMutation.mutate();
+                      } catch (error) {
+                        toast({
+                          title: "Error",
+                          description: "Failed to save documentation. Please try again.",
+                          variant: "destructive"
+                        });
+                      }
+                    }
+                  }}
                   className="flex-1"
-                  disabled={completeEncounterMutation.isPending}
+                  disabled={completeEncounterMutation.isPending || updateEncounterMutation.isPending || !encounterId}
                   data-testid="button-complete-case"
                 >
                   <CheckCircle className="h-4 w-4 mr-2" />

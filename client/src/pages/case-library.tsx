@@ -103,12 +103,12 @@ export default function CaseLibrary() {
 
             <div>
               <Label className="text-sm font-medium text-foreground mb-2">Complaint Type</Label>
-              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <Select value={categoryFilter || "all"} onValueChange={(value) => setCategoryFilter(value === "all" ? "" : value)}>
                 <SelectTrigger data-testid="select-complaint-type">
                   <SelectValue placeholder="All Complaints" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All Complaints</SelectItem>
+                  <SelectItem value="all">All Complaints</SelectItem>
                   <SelectItem value="chest_pain">Chest Pain</SelectItem>
                   <SelectItem value="abdominal_pain">Abdominal Pain</SelectItem>
                   <SelectItem value="cough">Cough</SelectItem>
@@ -124,12 +124,12 @@ export default function CaseLibrary() {
 
             <div>
               <Label className="text-sm font-medium text-foreground mb-2">Year Level</Label>
-              <Select value={yearFilter} onValueChange={setYearFilter}>
+              <Select value={yearFilter || "all"} onValueChange={(value) => setYearFilter(value === "all" ? "" : value)}>
                 <SelectTrigger data-testid="select-year-level">
                   <SelectValue placeholder="All Years" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All Years</SelectItem>
+                  <SelectItem value="all">All Years</SelectItem>
                   <SelectItem value="Y1">Year 1</SelectItem>
                   <SelectItem value="Y2">Year 2</SelectItem>
                   <SelectItem value="Y3">Year 3</SelectItem>
@@ -139,12 +139,12 @@ export default function CaseLibrary() {
 
             <div>
               <Label className="text-sm font-medium text-foreground mb-2">Clerkship</Label>
-              <Select value={clerkshipFilter} onValueChange={setClerkshipFilter}>
+              <Select value={clerkshipFilter || "all"} onValueChange={(value) => setClerkshipFilter(value === "all" ? "" : value)}>
                 <SelectTrigger data-testid="select-clerkship">
                   <SelectValue placeholder="All Clerkships" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">All Clerkships</SelectItem>
+                  <SelectItem value="all">All Clerkships</SelectItem>
                   <SelectItem value="internal_medicine">Internal Medicine</SelectItem>
                   <SelectItem value="pediatrics">Pediatrics</SelectItem>
                   <SelectItem value="psychiatry">Psychiatry</SelectItem>
