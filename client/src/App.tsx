@@ -8,6 +8,7 @@ import Dashboard from "@/pages/dashboard";
 import CaseLibrary from "@/pages/case-library";
 import ActiveCase from "@/pages/active-case";
 import Results from "@/pages/results";
+import FacultyCases from "@/pages/faculty-cases";
 import { Stethoscope, Bell, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
@@ -143,6 +144,7 @@ function Router() {
       <Route path="/cases" component={CaseLibrary} />
       <Route path="/case/:id" component={ActiveCase} />
       <Route path="/results/:id" component={Results} />
+      <Route path="/faculty/cases" component={FacultyCases} />
       <Route component={NotFound} />
     </Switch>
   );

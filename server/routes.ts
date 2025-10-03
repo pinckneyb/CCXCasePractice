@@ -5,6 +5,7 @@ import { storage } from "./storage";
 import { openaiService } from "./services/openai";
 import { evaluationService } from "./services/evaluator";
 import { z } from "zod";
+import { insertCaseSchema } from "@shared/schema";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   const httpServer = createServer(app);
@@ -140,6 +141,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(case_);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch case" });
+    }
+  });
+
+  // Create new case
+  app.post("/api/cases", async (req, res) => {
+    try {
+      const caseData = insertCaseSchema.parse(req.body);
+      const newCase = await storage.createCase(caseData);
+      res.status(201).json(newCase);
+    } catch (error) {
+      console.error('Case creation error:', error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid case data", details: error.errors });
+      }
+      res.status(500).json({ error: "Failed to create case" });
+    }
+  });
+
+  // Update existing case
+  app.patch("/api/cases/:id", async (req, res) => {
+    try {
+      const caseData = insertCaseSchema.partial().parse(req.body);
+      const updatedCase = await storage.updateCase(req.params.id, caseData);
+      if (!updatedCase) {
+        return res.status(404).json({ error: "Case not found" });
+      }
+      res.json(updatedCase);
+    } catch (error) {
+      console.error('Case update error:', error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid case data", details: error.errors });
+      }
+      res.status(500).json({ error: "Failed to update case" });
+    }
+  });
+
+  // Delete case
+  app.delete("/api/cases/:id", async (req, res) => {
+    try {
+      await storage.deleteCase(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Case deletion error:', error);
+      res.status(500).json({ error: "Failed to delete case" });
     }
   });
 
